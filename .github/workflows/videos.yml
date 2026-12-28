@@ -25,8 +25,11 @@ jobs:
           python-version: '3.11'
 
       - name: Instalar dependencias
-        run: |
-          pip install gTTS Pillow
+  run: |
+    python -m pip install --upgrade pip
+    python -m pip install edge-tts Pillow
+        
+   
 
       - name: Instalar FFmpeg
         run: |
