@@ -1,47 +1,56 @@
 
 import os
 import subprocess
+import asyncio
+import textwrap
 from datetime import date
-from gtts import gTTS
+import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 
-# Código del Éxito
 os.makedirs("videos", exist_ok=True)
 
 mensajes = [
-    "No esperes el momento perfecto. Empieza hoy y construye tu propio éxito.",
-    "Cada pequeño esfuerzo de hoy te acerca a la vida que deseas mañana.",
-    "No tengas miedo de comenzar desde cero. Ten miedo de quedarte donde estás.",
-    "El éxito pertenece a quienes nunca dejan de intentarlo.",
-    "Trabaja en silencio y deja que tus resultados hablen por ti."
+    """El éxito no llega por casualidad. Cada día tienes una nueva oportunidad para cambiar tu historia. No importa cuántas veces hayas caído, lo importante es levantarte y seguir luchando. Trabaja por tus sueños incluso cuando nadie crea en ti. Recuerda que las grandes victorias comienzan con pequeños pasos. No abandones hoy aquello por lo que tanto has luchado. Tu futuro depende de las decisiones que tomes ahora. Cree en ti, mantén la disciplina y demuestra de lo que eres capaz. El momento de comenzar es ahora.""",
+
+    """Nunca permitas que tus circunstancias decidan hasta dónde puedes llegar. Tal vez hoy no tengas todo lo que deseas, pero tienes algo muy valioso: la oportunidad de empezar. Levántate con determinación, trabaja con disciplina y aprende de cada error. Las personas que alcanzan grandes cosas no son las que nunca fracasan, sino las que nunca se rinden. Construye tu futuro con esfuerzo, paciencia y valentía. Recuerda: tu historia todavía se está escribiendo."""
 ]
 
 mensaje = mensajes[date.today().toordinal() % len(mensajes)]
 
-# Crear narración en español
-voz = gTTS(mensaje, lang="es")
-voz.save("voz.mp3")
+async def crear_voz():
+    voz = edge_tts.Communicate(
+        mensaje,
+        "es-MX-JorgeNeural",
+        rate="-5%"
+    )
+    await voz.save("voz.mp3")
 
-# Crear imagen vertical para YouTube Shorts
+asyncio.run(crear_voz())
+
 img = Image.new("RGB", (1080, 1920), (12, 18, 40))
 dibujo = ImageDraw.Draw(img)
 
-fuente = ImageFont.truetype(
+fuente_titulo = ImageFont.truetype(
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 65
+)
+fuente_texto = ImageFont.truetype(
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42
 )
 
 dibujo.text(
     (540, 250),
-    "CÓDIGO DEL ÉXITO",
-    font=fuente,
+    "CODIGO DEL EXITO",
+    font=fuente_titulo,
     fill=(255, 210, 70),
     anchor="mm"
 )
 
+lineas = textwrap.fill(mensaje, width=32)
+
 dibujo.multiline_text(
-    (540, 900),
-    mensaje,
-    font=fuente,
+    (540, 950),
+    lineas,
+    font=fuente_texto,
     fill="white",
     anchor="mm",
     align="center",
@@ -50,7 +59,6 @@ dibujo.multiline_text(
 
 img.save("fondo.png")
 
-# Crear vídeo con narración
 subprocess.run([
     "ffmpeg", "-y",
     "-loop", "1",
@@ -59,10 +67,11 @@ subprocess.run([
     "-c:v", "libx264",
     "-tune", "stillimage",
     "-c:a", "aac",
+    "-b:a", "192k",
     "-pix_fmt", "yuv420p",
     "-shortest",
     "-vf", "scale=1080:1920",
     "videos/video.mp4"
 ], check=True)
 
-print("Vídeo creado correctamente.")
+print("Video profesional creado correctamente.")
