@@ -1,15 +1,14 @@
 
 import os
-import math
+import json
 import asyncio
 import subprocess
-from PIL import Image, ImageDraw
+import urllib.request
+import urllib.parse
+from PIL import Image
 import edge_tts
 
-PIXABAY_API_KEY = "AQUI_TU_CLAVE"
-# =====================================
-# CODIGO DEL EXITO
-# =====================================
+PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 
 os.makedirs("videos", exist_ok=True)
 
@@ -25,187 +24,119 @@ MENSAJES = [
     "Cree en ti, trabaja en silencio y deja que tus resultados hablen."
 ]
 
-
 def ejecutar(comando):
     subprocess.run(comando, check=True)
-
 
 async def crear_voz():
     texto = " ".join(MENSAJES)
     voz = edge_tts.Communicate(texto, VOZ)
     await voz.save("videos/voz.mp3")
 
+def buscar_pixabay(consulta):
+    if not PIXABAY_API_KEY:
+        raise RuntimeError("Falta configurar PIXABAY_API_KEY en GitHub Secrets")
 
-def crear_fondo(tipo):
-    colores = [
-        ((15, 38, 54), (39, 91, 78)),
-        ((22, 31, 49), (63, 65, 89)),
-        ((30, 43, 57), (88, 103, 110)),
-        ((26, 43, 61), (48, 91, 111))
-    ]
+    parametros = urllib.parse.urlencode({
+        "key": PIXABAY_API_KEY,
+        "q": consulta,
+        "per_page": 15,
+        "safesearch": "true"
+    })
 
-    arriba, abajo = colores[tipo]
-    im = Image.new("RGB", (1, H))
+    url = "https://pixabay.com/api/videos/?" + parametros
 
-    pixeles = []
-    for y in range(H):
-        t = y / H
-        pixeles.append(tuple(
-            int(arriba[k] * (1-t) + abajo[k] * t)
-            for k in range(3)
-        ))
-
-    im.putdata(pixeles)
-    im = im.resize((W, H))
-
-    d = ImageDraw.Draw(im, "RGBA")
-    d.ellipse((500, 100, 680, 280),
-              fill=(255, 220, 150, 55))
-
-    if tipo in (0, 3):
-        d.rectangle((0, 970, W, H),
-                    fill=(17, 43, 43, 255))
-        for x in range(30, W, 145):
-            d.rectangle((x, 600, x+12, 1000),
-                        fill=(24, 48, 43, 255))
-            d.ellipse((x-60, 500, x+75, 690),
-                      fill=(28, 76, 61, 220))
-
-    elif tipo == 1:
-        d.rectangle((0, 1000, W, H),
-                    fill=(30, 34, 43, 255))
-        for x in (90, 570):
-            d.rectangle((x, 480, x+12, 1000),
-                        fill=(120, 135, 145, 120))
-
-    else:
-        d.rectangle((0, 980, W, H),
-                    fill=(37, 47, 52, 255))
-        d.rectangle((70, 650, 650, 675),
-                    fill=(95, 112, 119, 255))
-        d.rectangle((100, 675, 115, 1000),
-                    fill=(65, 77, 83, 255))
-        d.rectangle((600, 675, 615, 1000),
-                    fill=(65, 77, 83, 255))
-
-    return im
-
-
-def linea(d, puntos, color, ancho):
-    puntos = [(int(x), int(y)) for x, y in puntos]
-    d.line(puntos, fill=color, width=ancho, joint="curve")
-
-
-def dibujar_persona(im, t, accion):
-    d = ImageDraw.Draw(im, "RGBA")
-
-    x = 355
-    base = 1030
-    fase = t * 7
-    paso = math.sin(fase)
-
-    piel = (224, 177, 139, 255)
-    ropa = (235, 239, 235, 255)
-    pantalon = (28, 35, 48, 255)
-
-    d.ellipse((x-110, base, x+110, base+25),
-              fill=(0, 0, 0, 65))
-
-    cabeza = base - 440
-
-    d.ellipse((x-43, cabeza-43, x+43, cabeza+43),
-              fill=piel)
-
-    linea(d, [(x, cabeza+42), (x, base-230)],
-          ropa, 52)
-
-    if accion == 1:
-        altura = int((math.sin(fase) + 1) * 55)
-        mano = base - 280 - altura
-
-        linea(d, [(x-5, base-350), (x-65, mano)],
-              ropa, 25)
-        linea(d, [(x+5, base-350), (x+65, mano)],
-              ropa, 25)
-
-        for sx in (-65, 65):
-            d.rectangle(
-                (x+sx-30, mano-14, x+sx+30, mano+14),
-                fill=(190, 198, 205, 255)
-            )
-
-    elif accion == 2:
-        linea(d, [(x-5, base-350),
-                  (x-65, base-260),
-                  (x+20, base-180)], ropa, 25)
-        linea(d, [(x+5, base-350),
-                  (x+65, base-260),
-                  (x+145, base-180)], ropa, 25)
-
-    else:
-        linea(d, [(x-8, base-350),
-                  (x-70, base-260+int(paso*25)),
-                  (x-95, base-190)], ropa, 25)
-
-        linea(d, [(x+8, base-350),
-                  (x+70, base-260-int(paso*25)),
-                  (x+95, base-190)], ropa, 25)
-
-    linea(d, [(x, base-230),
-              (x-45, base-115),
-              (x-65+int(paso*45), base)],
-          pantalon, 31)
-
-    linea(d, [(x, base-230),
-              (x+45, base-115),
-              (x+65-int(paso*45), base)],
-          pantalon, 31)
-
-
-def crear_fotograma(n, fondos):
-    segundos = n / FPS
-    escena = min(3, int(segundos / (DURACION / 4)))
-
-    im = fondos[escena].copy()
-    dibujar_persona(im, segundos % 12, escena)
-
-    return im
-
-
-def crear_animacion():
-    fondos = [crear_fondo(i) for i in range(4)]
-
-    comando = [
-        "ffmpeg", "-y",
-        "-f", "rawvideo",
-        "-vcodec", "rawvideo",
-        "-pix_fmt", "rgb24",
-        "-s", f"{W}x{H}",
-        "-r", str(FPS),
-        "-i", "-",
-        "-an",
-        "-c:v", "libx264",
-        "-preset", "ultrafast",
-        "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "videos/animacion.mp4"
-    ]
-
-    proceso = subprocess.Popen(
-        comando,
-        stdin=subprocess.PIPE
+    peticion = urllib.request.Request(
+        url,
+        headers={"User-Agent": "CodigoDelExito/1.0"}
     )
 
-    try:
-        for n in range(DURACION * FPS):
-            imagen = crear_fotograma(n, fondos)
-            proceso.stdin.write(imagen.tobytes())
-    finally:
-        proceso.stdin.close()
+    with urllib.request.urlopen(peticion, timeout=40) as respuesta:
+        datos = json.loads(respuesta.read().decode("utf-8"))
 
-    if proceso.wait() != 0:
-        raise RuntimeError("Error creando la animación")
+    resultados = datos.get("hits", [])
 
+    if not resultados:
+        raise RuntimeError("Pixabay no encontró vídeos: " + consulta)
+
+    video = resultados[0]["videos"]
+
+    enlace = (
+        video.get("large", {}).get("url")
+        or video.get("medium", {}).get("url")
+        or video.get("small", {}).get("url")
+    )
+
+    if not enlace:
+        raise RuntimeError("No se encontró un archivo de vídeo")
+
+    return enlace
+
+def descargar_video(consulta, destino):
+    print("BUSCANDO EN PIXABAY:", consulta)
+
+    url = buscar_pixabay(consulta)
+
+    peticion = urllib.request.Request(
+        url,
+        headers={"User-Agent": "CodigoDelExito/1.0"}
+    )
+
+    with urllib.request.urlopen(peticion, timeout=120) as respuesta:
+        with open(destino, "wb") as archivo:
+            while True:
+                bloque = respuesta.read(1024 * 1024)
+                if not bloque:
+                    break
+                archivo.write(bloque)
+
+    print("VIDEO DESCARGADO:", destino)
+
+def crear_animacion():
+    consultas = [
+        "motivational success",
+        "mountain sunrise",
+        "person running nature",
+        "beautiful cinematic landscape"
+    ]
+
+    segmentos = []
+
+    for i, consulta in enumerate(consultas):
+        original = f"videos/original_{i}.mp4"
+        segmento = f"videos/segmento_{i}.mp4"
+
+        descargar_video(consulta, original)
+
+        ejecutar([
+            "ffmpeg", "-y",
+            "-stream_loop", "-1",
+            "-i", original,
+            "-t", str(DURACION // 4),
+            "-vf",
+            f"scale={W}:{H}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{H},fps={FPS},setsar=1",
+            "-an",
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-crf", "22",
+            "-pix_fmt", "yuv420p",
+            segmento
+        ])
+
+        segmentos.append(os.path.abspath(segmento))
+
+    with open("videos/lista.txt", "w", encoding="utf-8") as archivo:
+        for segmento in segmentos:
+            archivo.write(f"file '{segmento}'\n")
+
+    ejecutar([
+        "ffmpeg", "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", "videos/lista.txt",
+        "-c", "copy",
+        "videos/animacion.mp4"
+    ])
 
 def crear_subtitulos():
     total = sum(len(x) for x in MENSAJES)
@@ -233,7 +164,6 @@ def crear_subtitulos():
 
             actual += duracion
 
-
 def crear_musica():
     ejecutar([
         "ffmpeg", "-y",
@@ -250,7 +180,6 @@ def crear_musica():
         "-b:a", "128k",
         "videos/musica.m4a"
     ])
-
 
 def montar_video():
     subtitulos = (
@@ -289,12 +218,11 @@ def montar_video():
         "videos/video.mp4"
     ])
 
-
 def principal():
     print("CREANDO VOZ...")
     asyncio.run(crear_voz())
 
-    print("CREANDO ANIMACION...")
+    print("BUSCANDO VIDEOS REALES EN PIXABAY...")
     crear_animacion()
 
     print("CREANDO SUBTITULOS...")
@@ -307,7 +235,6 @@ def principal():
     montar_video()
 
     print("VIDEO CREADO: videos/video.mp4")
-
 
 if __name__ == "__main__":
     principal()
