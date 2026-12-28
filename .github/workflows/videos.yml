@@ -45,8 +45,11 @@ jobs:
           ffmpeg -version
           ffprobe -version
 
-      - name: Generar videos
+            - name: Generar videos
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: python generar.py
+     
 
       - name: Guardar videos generados
         uses: actions/upload-artifact@v4
