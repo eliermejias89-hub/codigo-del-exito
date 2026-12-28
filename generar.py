@@ -257,9 +257,15 @@ def crear_fotograma(n, fondos):
         im,
         segundos % 12,
         escena
-    )
+    
 
-    return imdef crear_animacion():
+return im
+
+
+def crear_animacion():
+
+
+
     fondos = [fondo(i) for i in range(4)]
 
     comando = [
