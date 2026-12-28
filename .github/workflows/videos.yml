@@ -1,5 +1,45 @@
 
+
+name: Automatizacion Codigo del Exito
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 10 * * *'
+    - cron: '0 13 * * *'
+    - cron: '0 16 * * *'
+    - cron: '0 19 * * *'
+    - cron: '0 22 * * *'
+    - cron: '0 1 * * *'
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar proyecto
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          pip install gTTS Pillow
+
       - name: Instalar FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+
+      - name: Generar videos
+        run: python generar.py
+
+      - name: Guardar videos generados
+        uses: actions/upload-artifact@v4
+        with:
+          name: videos-codigo-del-exito
+          path: videos/
+          if-no-files-found: error
+          retention-days: 7
