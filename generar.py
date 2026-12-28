@@ -1,221 +1,326 @@
 
+
 import os
+import re
+import json
+import math
+import random
 import asyncio
 import subprocess
-import textwrap
 import urllib.request
-from datetime import datetime
+import urllib.parse
+from html import unescape
 from PIL import Image, ImageDraw, ImageFont
 import edge_tts
 
 os.makedirs("videos", exist_ok=True)
+os.makedirs("recursos", exist_ok=True)
 
-# NARRACIONES MOTIVACIONALES
-mensajes = [
-    """Escucha esto. Tu vida puede cambiar, pero primero tienes que cambiar tu manera de pensar. Deja de esperar que las oportunidades lleguen solas. Levántate, trabaja y construye aquello que siempre has soñado. No importa si hoy tienes poco dinero, si nadie cree en ti o si has fracasado muchas veces. Lo importante es que todavía tienes la oportunidad de intentarlo. Cada día que trabajas por tus objetivos estás construyendo una versión más fuerte de ti mismo. No gastes tu energía comparándote con los demás. Concéntrate en tu camino. Recuerda que la disciplina te llevará a lugares donde la motivación no puede llevarte. Trabaja por tu libertad, por tu familia y por tus sueños. Tu momento comienza cuando decides no rendirte.""",
+VOZ = "es-MX-JorgeNeural"
 
-    """Hay personas que sueñan con tener una vida diferente, pero pocas están dispuestas a pagar el precio del esfuerzo. Si quieres resultados extraordinarios, necesitas decisiones extraordinarias. Levántate temprano, aprende algo nuevo, administra tu dinero y trabaja incluso cuando no tengas ganas. No busques resultados de un día para otro. Las grandes cosas necesitan paciencia. Quizás hoy nadie vea tu esfuerzo, pero llegará el momento en que tus resultados hablarán por ti. No permitas que el miedo te detenga. No permitas que las opiniones de otros destruyan tus sueños. Sigue avanzando. Tu futuro no se construye con excusas, se construye con acciones. Cree en ti y convierte tus metas en tu prioridad.""",
+MENSAJE = """
+No esperes a que la vida cambie por sí sola. 
+El éxito comienza cuando decides levantarte y trabajar por tus sueños.
 
-    """Nunca confundas un comienzo difícil con un futuro imposible. Tal vez hoy estés luchando por conseguir lo básico, pero eso no significa que siempre será así. Aprende, trabaja, ahorra y desarrolla habilidades que te permitan crecer. El dinero no aparece por desearlo, se consigue creando valor y tomando buenas decisiones. No tengas miedo de comenzar desde abajo. Ten miedo de pasar toda tu vida sin intentarlo. Cada pequeño paso cuenta. Cada error puede enseñarte algo. Cada día es una nueva oportunidad para mejorar. No abandones tus sueños por un mal momento. Mantén la cabeza alta, fortalece tu mentalidad y sigue adelante. El éxito empieza dentro de ti."""
-]
+Cada día tienes dos opciones: buscar excusas o encontrar soluciones.
+Las personas que alcanzan grandes metas no son las que nunca fracasan.
+Son las que se levantan después de cada caída.
 
-# Escoger mensaje diferente según la hora
-ahora = datetime.utcnow()
-indice = (ahora.timetuple().tm_yday + ahora.hour) % len(mensajes)
-mensaje = mensajes[indice]
+Entrena tu mente, cuida tu cuerpo y trabaja con disciplina.
+Mientras otros esperan el momento perfecto, tú puedes empezar hoy.
 
-# VOZ MASCULINA LATINA
-async def crear_voz():
-    comunicacion = edge_tts.Communicate(
-        mensaje,
-        voice="es-MX-JorgeNeural",
-        rate="-5%",
-        pitch="-2Hz"
+No importa de dónde vienes. Lo que importa es hacia dónde vas.
+Construye tu futuro con esfuerzo, paciencia y determinación.
+
+Recuerda esto: tu mayor competencia eres tú mismo.
+Sé mejor que ayer. No te rindas.
+El Código del Éxito comienza contigo.
+"""
+
+def ejecutar(comando):
+    subprocess.run(comando, check=True)
+
+def buscar_video(tema, destino):
+    api = "https://commons.wikimedia.org/w/api.php"
+
+    parametros = {
+        "action": "query",
+        "generator": "search",
+        "gsrsearch": tema + " filetype:video",
+        "gsrnamespace": 6,
+        "gsrlimit": 20,
+        "prop": "imageinfo",
+        "iiprop": "url|extmetadata",
+        "format": "json"
+    }
+
+    url = api + "?" + urllib.parse.urlencode(parametros)
+    solicitud = urllib.request.Request(
+        url,
+        headers={"User-Agent": "CodigoDelExito/1.0"}
     )
-    await comunicacion.save("videos/voz.mp3")
-
-asyncio.run(crear_voz())
-
-# IMAGENES CINEMATOGRAFICAS
-imagenes = [
-    "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=1080",
-    "https://images.unsplash.com/photo-1497366754035-f200968a6e72?w=1080",
-    "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1080"
-]
-
-titulos = [
-    "LUCHA POR TUS SUEÑOS",
-    "CONSTRUYE TU FUTURO",
-    "NUNCA TE RINDAS"
-]
-
-try:
-    fuente_titulo = ImageFont.truetype(
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 65
-    )
-    fuente_texto = ImageFont.truetype(
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42
-    )
-except OSError:
-    fuente_titulo = ImageFont.load_default()
-    fuente_texto = ImageFont.load_default()
-
-frases = [
-    "El esfuerzo de hoy construye tu libertad de mañana.",
-    "Tus decisiones de hoy determinan tu futuro.",
-    "Cree en ti. Sigue avanzando."
-]
-
-def preparar_imagen(url, numero):
-    ruta = f"videos/escena{numero}.jpg"
 
     try:
-        solicitud = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0"}
-        )
-        with urllib.request.urlopen(solicitud, timeout=25) as respuesta:
-            with open(ruta, "wb") as archivo:
-                archivo.write(respuesta.read())
+        with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
+            datos = json.loads(respuesta.read())
 
-        imagen = Image.open(ruta).convert("RGB")
-        ancho, alto = imagen.size
-        escala = max(1080 / ancho, 1920 / alto)
-        imagen = imagen.resize(
-            (int(ancho * escala), int(alto * escala))
-        )
-        x = (imagen.width - 1080) // 2
-        y = (imagen.height - 1920) // 2
-        imagen = imagen.crop((x, y, x + 1080, y + 1920))
+        paginas = datos.get("query", {}).get("pages", {})
+
+        for pagina in paginas.values():
+            info = pagina.get("imageinfo", [{}])[0]
+            mime = info.get("mime", "")
+
+            if not mime.startswith("video/"):
+                continue
+
+            metadata = info.get("extmetadata", {})
+            licencia = metadata.get("LicenseShortName", {}).get("value", "")
+            licencia = re.sub("<.*?>", "", unescape(licencia)).lower()
+
+            if "public domain" not in licencia and "cc0" not in licencia:
+                continue
+
+            video_url = info.get("url")
+            if not video_url:
+                continue
+
+            solicitud = urllib.request.Request(
+                video_url,
+                headers={"User-Agent": "CodigoDelExito/1.0"}
+            )
+
+            with urllib.request.urlopen(solicitud, timeout=60) as entrada:
+                contenido = entrada.read(40 * 1024 * 1024 + 1)
+
+            if len(contenido) > 40 * 1024 * 1024:
+                continue
+
+            with open(destino, "wb") as archivo:
+                archivo.write(contenido)
+
+            print("Vídeo encontrado:", pagina["title"])
+            return True
 
     except Exception as error:
-        print("Imagen alternativa:", error)
-        imagen = Image.new("RGB", (1080, 1920), (15, 20, 45))
+        print("No se pudo descargar esta escena:", error)
 
-    # Oscurecer imagen para mejorar la lectura
-    capa = Image.new("RGBA", (1080, 1920), (0, 0, 0, 105))
-    imagen = Image.alpha_composite(imagen.convert("RGBA"), capa)
+    return False
+
+def crear_respaldo(texto, destino):
+    imagen = Image.new("RGB", (1080, 1920))
+    pixeles = imagen.load()
+
+    for y in range(1920):
+        for x in range(1080):
+            tono = int(15 + 35 * y / 1920)
+            pixeles[x, y] = (tono, tono + 5, tono + 25)
+
     dibujo = ImageDraw.Draw(imagen)
 
-    dibujo.text(
-        (540, 260),
-        "CODIGO DEL EXITO",
-        font=fuente_titulo,
-        fill=(255, 205, 65),
-        anchor="mm",
-        stroke_width=2,
-        stroke_fill="black"
+    try:
+        fuente = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            65
+        )
+    except Exception:
+        fuente = ImageFont.load_default()
+
+    palabras = texto.split()
+    lineas = []
+    linea = ""
+
+    for palabra in palabras:
+        prueba = (linea + " " + palabra).strip()
+        if len(prueba) > 20:
+            lineas.append(linea)
+            linea = palabra
+        else:
+            linea = prueba
+
+    if linea:
+        lineas.append(linea)
+
+    y = 800
+    for linea in lineas:
+        dibujo.text(
+            (540, y),
+            linea,
+            font=fuente,
+            fill="white",
+            anchor="mm"
+        )
+        y += 90
+
+    imagen.save(destino)
+
+def crear_subtitulos(duracion):
+    frases = re.split(r"(?<=[.!?])\s+", MENSAJE.strip())
+    frases = [f.strip() for f in frases if f.strip()]
+
+    pesos = [max(1, len(f)) for f in frases]
+    total = sum(pesos)
+    actual = 0
+
+    def tiempo(segundos):
+        horas = int(segundos // 3600)
+        minutos = int((segundos % 3600) // 60)
+        segundos_enteros = int(segundos % 60)
+        milisegundos = int((segundos - int(segundos)) * 1000)
+        return f"{horas:02}:{minutos:02}:{segundos_enteros:02},{milisegundos:03}"
+
+    with open("videos/subtitulos.srt", "w", encoding="utf-8") as archivo:
+        for numero, frase in enumerate(frases, 1):
+            inicio = duracion * actual / total
+            actual += pesos[numero - 1]
+            final = duracion * actual / total
+
+            archivo.write(
+                f"{numero}\n"
+                f"{tiempo(inicio)} --> {tiempo(final)}\n"
+                f"{frase}\n\n"
+            )
+
+def duracion_audio(ruta):
+    resultado = subprocess.check_output([
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        ruta
+    ])
+    return float(resultado.decode().strip())
+
+async def crear_voz():
+    comunicacion = edge_tts.Communicate(
+        MENSAJE,
+        VOZ,
+        rate="-5%",
+        volume="+0%"
+    )
+    await comunicacion.save("recursos/voz.mp3")
+
+def crear_musica(duracion):
+    expresion = (
+        "0.035*(sin(2*PI*110*t)"
+        "+0.025*sin(2*PI*164.81*t)"
+        "+0.020*sin(2*PI*220*t)"
+        "+0.012*sin(2*PI*329.63*t))"
+        "*(0.75+0.25*sin(2*PI*0.12*t))"
     )
 
-    dibujo.multiline_text(
-        (540, 1050),
-        textwrap.fill(frases[numero - 1], width=23),
-        font=fuente_texto,
-        fill="white",
-        anchor="mm",
-        align="center",
-        spacing=30,
-        stroke_width=2,
-        stroke_fill="black"
-    )
-
-    imagen.convert("RGB").save(ruta, quality=90)
-    return ruta
-
-escenas = []
-for i, url in enumerate(imagenes, start=1):
-    escenas.append(preparar_imagen(url, i))
-
-# MEDIR DURACION DE LA NARRACION
-resultado = subprocess.run([
-    "ffprobe", "-v", "error",
-    "-show_entries", "format=duration",
-    "-of", "default=noprint_wrappers=1:nokey=1",
-    "videos/voz.mp3"
-], capture_output=True, text=True, check=True)
-
-duracion = float(resultado.stdout.strip())
-duracion_escena = duracion / 3
-
-# CREAR ESCENAS CON MOVIMIENTO
-segmentos = []
-
-for i, imagen in enumerate(escenas):
-    segmento = f"videos/parte{i}.mp4"
-    segmentos.append(segmento)
-
-    subprocess.run([
+    ejecutar([
         "ffmpeg", "-y",
-        "-loop", "1",
-        "-i", imagen,
-        "-t", str(duracion_escena),
-        "-vf",
-        "scale=1200:2134,"
-        "zoompan=z='min(zoom+0.0005,1.12)':"
-        "d=1:s=1080x1920:fps=30,"
-        "format=yuv420p",
-        "-an",
+        "-f", "lavfi",
+        "-i", f"aevalsrc={expresion}:s=44100:d={duracion}",
+        "-af", "afade=t=in:d=2,afade=t=out:st="
+               + str(max(1, duracion - 3)) + ":d=3",
+        "-q:a", "4",
+        "recursos/musica.mp3"
+    ])
+
+def crear_video():
+    escenas = [
+        ("sports car driving", "Coches y movimiento"),
+        ("athlete running training", "Entrenamiento"),
+        ("business city skyline", "Empresas y ciudades")
+    ]
+
+    duracion = duracion_audio("recursos/voz.mp3")
+    duracion_escena = duracion / len(escenas)
+    segmentos = []
+
+    for numero, (busqueda, texto) in enumerate(escenas):
+        clip = f"recursos/escena{numero}.webm"
+        segmento = f"videos/parte{numero}.mp4"
+
+        encontrado = buscar_video(busqueda, clip)
+
+        if encontrado:
+            entrada = [
+                "-stream_loop", "-1",
+                "-i", clip
+            ]
+            filtro = (
+                "scale=1080:1920:force_original_aspect_ratio=increase,"
+                "crop=1080:1920,setsar=1,fps=30"
+            )
+        else:
+            imagen = f"recursos/respaldo{numero}.jpg"
+            crear_respaldo(texto, imagen)
+            entrada = ["-loop", "1", "-i", imagen]
+            filtro = (
+                "scale=1080:1920:force_original_aspect_ratio=increase,"
+                "crop=1080:1920,"
+                "zoompan=z='min(zoom+0.0005,1.12)':"
+                "d=1:s=1080x1920:fps=30"
+            )
+
+        ejecutar([
+            "ffmpeg", "-y",
+            *entrada,
+            "-t", str(duracion_escena),
+            "-vf", filtro,
+            "-an",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "24",
+            "-pix_fmt", "yuv420p",
+            segmento
+        ])
+
+        segmentos.append(segmento)
+
+    with open("recursos/lista.txt", "w") as archivo:
+        for segmento in segmentos:
+            archivo.write(
+                "file '" + os.path.basename(segmento) + "'\n"
+            )
+
+    ejecutar([
+        "ffmpeg", "-y",
+        "-f", "concat",
+        "-safe", "0",
+        "-i", "recursos/lista.txt",
+        "-c", "copy",
+        "recursos/video_sin_audio.mp4"
+    ])
+
+    crear_subtitulos(duracion)
+    crear_musica(duracion)
+
+    filtro_subtitulos = (
+        "subtitles=videos/subtitulos.srt:"
+        "force_style='FontName=DejaVu Sans,"
+        "FontSize=24,PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00000000,BorderStyle=1,"
+        "Outline=3,Shadow=1,Alignment=2,MarginV=120'"
+    )
+
+    ejecutar([
+        "ffmpeg", "-y",
+        "-i", "recursos/video_sin_audio.mp4",
+        "-i", "recursos/voz.mp3",
+        "-i", "recursos/musica.mp3",
+        "-vf", filtro_subtitulos,
+        "-filter_complex",
+        "[2:a]volume=0.16[musica];"
+        "[1:a][musica]amix=inputs=2:duration=first[audio]",
+        "-map", "0:v",
+        "-map", "[audio]",
         "-c:v", "libx264",
         "-preset", "veryfast",
-        "-r", "30",
-        segmento
-    ], check=True)
+        "-crf", "23",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-shortest",
+        "-pix_fmt", "yuv420p",
+        "videos/video.mp4"
+    ])
 
-# UNIR ESCENAS
-with open("videos/lista.txt", "w") as archivo:
-    for segmento in segmentos:
-        archivo.write(f"file '{os.path.basename(segmento)}'\n")
+    print("VÍDEO TERMINADO: videos/video.mp4")
 
-subprocess.run([
-    "ffmpeg", "-y",
-    "-f", "concat", "-safe", "0",
-    "-i", "videos/lista.txt",
-    "-c", "copy",
-    "videos/imagen.mp4"
-], check=True)
+async def principal():
+    await crear_voz()
+    crear_video()
 
-# MUSICA AMBIENTAL ORIGINAL GENERADA
-musica = (
-    "aevalsrc=0.025*(sin(2*PI*110*t)+"
-    "sin(2*PI*164.81*t)+sin(2*PI*220*t)+"
-    "0.5*sin(2*PI*329.63*t)):s=44100"
-)
-
-subprocess.run([
-    "ffmpeg", "-y",
-    "-f", "lavfi",
-    "-i", musica,
-    "-t", str(duracion),
-    "-c:a", "pcm_s16le",
-    "videos/musica.wav"
-], check=True)
-
-# MEZCLAR VOZ Y MUSICA
-subprocess.run([
-    "ffmpeg", "-y",
-    "-i", "videos/voz.mp3",
-    "-i", "videos/musica.wav",
-    "-filter_complex",
-    "[0:a]volume=1.0[voz];"
-    "[1:a]volume=0.15[musica];"
-    "[voz][musica]amix=inputs=2:duration=first[audio]",
-    "-map", "[audio]",
-    "-c:a", "aac",
-    "-b:a", "192k",
-    "videos/audio_final.m4a"
-], check=True)
-
-# VIDEO FINAL
-subprocess.run([
-    "ffmpeg", "-y",
-    "-i", "videos/imagen.mp4",
-    "-i", "videos/audio_final.m4a",
-    "-map", "0:v:0",
-    "-map", "1:a:0",
-    "-c:v", "copy",
-    "-c:a", "aac",
-    "-shortest",
-    "-movflags", "+faststart",
-    "videos/video.mp4"
-], check=True)
-
-print("CODIGO DEL EXITO: VIDEO CREADO CORRECTAMENTE")
+if __name__ == "__main__":
+    asyncio.run(principal())
