@@ -1,9 +1,16 @@
+
+
 name: Automatizacion Codigo del Exito
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 12 * * *'
+    - cron: '0 10 * * *'
+    - cron: '0 13 * * *'
+    - cron: '0 16 * * *'
+    - cron: '0 19 * * *'
+    - cron: '0 22 * * *'
+    - cron: '0 1 * * *'
 
 jobs:
   preparar:
@@ -11,9 +18,11 @@ jobs:
     steps:
       - name: Descargar proyecto
         uses: actions/checkout@v4
+
       - name: Preparar Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
       - name: Ejecutar generador
         run: python generar.py
