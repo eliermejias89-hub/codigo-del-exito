@@ -1,10 +1,9 @@
 
 
+
 import os
 import re
 import json
-import math
-import random
 import asyncio
 import subprocess
 import urllib.request
@@ -19,8 +18,8 @@ os.makedirs("recursos", exist_ok=True)
 VOZ = "es-MX-JorgeNeural"
 
 MENSAJE = """
-No esperes a que la vida cambie por sí sola. 
-El éxito comienza cuando decides levantarte y trabajar por tus sueños.
+No esperes a que la vida cambie por sí sola.
+El éxito comienza cuando decides levantarte y luchar por tus sueños.
 
 Cada día tienes dos opciones: buscar excusas o encontrar soluciones.
 Las personas que alcanzan grandes metas no son las que nunca fracasan.
@@ -32,7 +31,7 @@ Mientras otros esperan el momento perfecto, tú puedes empezar hoy.
 No importa de dónde vienes. Lo que importa es hacia dónde vas.
 Construye tu futuro con esfuerzo, paciencia y determinación.
 
-Recuerda esto: tu mayor competencia eres tú mismo.
+Tu mayor competencia eres tú mismo.
 Sé mejor que ayer. No te rindas.
 El Código del Éxito comienza contigo.
 """
@@ -40,9 +39,16 @@ El Código del Éxito comienza contigo.
 def ejecutar(comando):
     subprocess.run(comando, check=True)
 
-def buscar_video(tema, destino):
-    api = "https://commons.wikimedia.org/w/api.php"
+async def crear_voz():
+    tts = edge_tts.Communicate(
+        MENSAJE,
+        VOZ,
+        rate="-5%",
+        volume="+0%"
+    )
+    await tts.save("recursos/voz.mp3")
 
+def buscar_video(tema, destino):
     parametros = {
         "action": "query",
         "generator": "search",
@@ -54,7 +60,9 @@ def buscar_video(tema, destino):
         "format": "json"
     }
 
-    url = api + "?" + urllib.parse.urlencode(parametros)
+    url = "https://commons.wikimedia.org/w/api.php?" + \
+          urllib.parse.urlencode(parametros)
+
     solicitud = urllib.request.Request(
         url,
         headers={"User-Agent": "CodigoDelExito/1.0"}
@@ -68,14 +76,18 @@ def buscar_video(tema, destino):
 
         for pagina in paginas.values():
             info = pagina.get("imageinfo", [{}])[0]
-            mime = info.get("mime", "")
 
-            if not mime.startswith("video/"):
+            if not info.get("mime", "").startswith("video/"):
                 continue
 
             metadata = info.get("extmetadata", {})
-            licencia = metadata.get("LicenseShortName", {}).get("value", "")
-            licencia = re.sub("<.*?>", "", unescape(licencia)).lower()
+            licencia = metadata.get(
+                "LicenseShortName", {}
+            ).get("value", "")
+
+            licencia = re.sub(
+                "<.*?>", "", unescape(licencia)
+            ).lower()
 
             if "public domain" not in licencia and "cc0" not in licencia:
                 continue
@@ -84,12 +96,14 @@ def buscar_video(tema, destino):
             if not video_url:
                 continue
 
-            solicitud = urllib.request.Request(
+            solicitud_video = urllib.request.Request(
                 video_url,
                 headers={"User-Agent": "CodigoDelExito/1.0"}
             )
 
-            with urllib.request.urlopen(solicitud, timeout=60) as entrada:
+            with urllib.request.urlopen(
+                solicitud_video, timeout=60
+            ) as entrada:
                 contenido = entrada.read(40 * 1024 * 1024 + 1)
 
             if len(contenido) > 40 * 1024 * 1024:
@@ -98,11 +112,11 @@ def buscar_video(tema, destino):
             with open(destino, "wb") as archivo:
                 archivo.write(contenido)
 
-            print("Vídeo encontrado:", pagina["title"])
+            print("Escena descargada:", pagina.get("title"))
             return True
 
     except Exception as error:
-        print("No se pudo descargar esta escena:", error)
+        print("Aviso al buscar vídeo:", error)
 
     return False
 
@@ -111,18 +125,18 @@ def crear_respaldo(texto, destino):
     pixeles = imagen.load()
 
     for y in range(1920):
+        tono = int(12 + 38 * y / 1920)
         for x in range(1080):
-            tono = int(15 + 35 * y / 1920)
-            pixeles[x, y] = (tono, tono + 5, tono + 25)
+            pixeles[x, y] = (tono, tono + 5, tono + 22)
 
     dibujo = ImageDraw.Draw(imagen)
 
     try:
         fuente = ImageFont.truetype(
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            65
+            62
         )
-    except Exception:
+    except OSError:
         fuente = ImageFont.load_default()
 
     palabras = texto.split()
@@ -131,7 +145,7 @@ def crear_respaldo(texto, destino):
 
     for palabra in palabras:
         prueba = (linea + " " + palabra).strip()
-        if len(prueba) > 20:
+        if len(prueba) > 21:
             lineas.append(linea)
             linea = palabra
         else:
@@ -143,44 +157,16 @@ def crear_respaldo(texto, destino):
     y = 800
     for linea in lineas:
         dibujo.text(
-            (540, y),
-            linea,
+            (540, y), linea,
             font=fuente,
             fill="white",
             anchor="mm"
         )
-        y += 90
+        y += 85
 
     imagen.save(destino)
 
-def crear_subtitulos(duracion):
-    frases = re.split(r"(?<=[.!?])\s+", MENSAJE.strip())
-    frases = [f.strip() for f in frases if f.strip()]
-
-    pesos = [max(1, len(f)) for f in frases]
-    total = sum(pesos)
-    actual = 0
-
-    def tiempo(segundos):
-        horas = int(segundos // 3600)
-        minutos = int((segundos % 3600) // 60)
-        segundos_enteros = int(segundos % 60)
-        milisegundos = int((segundos - int(segundos)) * 1000)
-        return f"{horas:02}:{minutos:02}:{segundos_enteros:02},{milisegundos:03}"
-
-    with open("videos/subtitulos.srt", "w", encoding="utf-8") as archivo:
-        for numero, frase in enumerate(frases, 1):
-            inicio = duracion * actual / total
-            actual += pesos[numero - 1]
-            final = duracion * actual / total
-
-            archivo.write(
-                f"{numero}\n"
-                f"{tiempo(inicio)} --> {tiempo(final)}\n"
-                f"{frase}\n\n"
-            )
-
-def duracion_audio(ruta):
+def obtener_duracion(ruta):
     resultado = subprocess.check_output([
         "ffprobe", "-v", "error",
         "-show_entries", "format=duration",
@@ -189,42 +175,64 @@ def duracion_audio(ruta):
     ])
     return float(resultado.decode().strip())
 
-async def crear_voz():
-    comunicacion = edge_tts.Communicate(
-        MENSAJE,
-        VOZ,
-        rate="-5%",
-        volume="+0%"
-    )
-    await comunicacion.save("recursos/voz.mp3")
+def crear_subtitulos(duracion):
+    frases = re.split(r"(?<=[.!?])\s+", MENSAJE.strip())
+    frases = [f.strip() for f in frases if f.strip()]
+    pesos = [max(1, len(f)) for f in frases]
+    total = sum(pesos)
+    acumulado = 0
+
+    def reloj(segundos):
+        horas = int(segundos // 3600)
+        minutos = int((segundos % 3600) // 60)
+        segundos_enteros = int(segundos % 60)
+        milisegundos = int((segundos % 1) * 1000)
+        return (
+            f"{horas:02}:{minutos:02}:"
+            f"{segundos_enteros:02},{milisegundos:03}"
+        )
+
+    with open(
+        "videos/subtitulos.srt", "w", encoding="utf-8"
+    ) as archivo:
+        for numero, frase in enumerate(frases, 1):
+            inicio = duracion * acumulado / total
+            acumulado += pesos[numero - 1]
+            final = duracion * acumulado / total
+
+            archivo.write(
+                f"{numero}\n"
+                f"{reloj(inicio)} --> {reloj(final)}\n"
+                f"{frase}\n\n"
+            )
 
 def crear_musica(duracion):
-    expresion = (
+    sonido = (
         "0.035*(sin(2*PI*110*t)"
-        "+0.025*sin(2*PI*164.81*t)"
-        "+0.020*sin(2*PI*220*t)"
-        "+0.012*sin(2*PI*329.63*t))"
+        "+sin(2*PI*164.81*t)*0.7"
+        "+sin(2*PI*220*t)*0.5"
+        "+sin(2*PI*329.63*t)*0.3)"
         "*(0.75+0.25*sin(2*PI*0.12*t))"
     )
 
     ejecutar([
         "ffmpeg", "-y",
         "-f", "lavfi",
-        "-i", f"aevalsrc={expresion}:s=44100:d={duracion}",
-        "-af", "afade=t=in:d=2,afade=t=out:st="
-               + str(max(1, duracion - 3)) + ":d=3",
+        "-i", f"aevalsrc={sonido}:s=44100:d={duracion}",
+        "-af",
+        f"afade=t=in:d=2,afade=t=out:st={max(0, duracion-3)}:d=3",
         "-q:a", "4",
         "recursos/musica.mp3"
     ])
 
 def crear_video():
     escenas = [
-        ("sports car driving", "Coches y movimiento"),
-        ("athlete running training", "Entrenamiento"),
-        ("business city skyline", "Empresas y ciudades")
+        ("sports car driving", "COCHES Y MOVIMIENTO"),
+        ("athlete running training", "ENTRENAMIENTO"),
+        ("business city skyline", "EMPRESAS Y CIUDADES")
     ]
 
-    duracion = duracion_audio("recursos/voz.mp3")
+    duracion = obtener_duracion("recursos/voz.mp3")
     duracion_escena = duracion / len(escenas)
     segmentos = []
 
@@ -232,13 +240,8 @@ def crear_video():
         clip = f"recursos/escena{numero}.webm"
         segmento = f"videos/parte{numero}.mp4"
 
-        encontrado = buscar_video(busqueda, clip)
-
-        if encontrado:
-            entrada = [
-                "-stream_loop", "-1",
-                "-i", clip
-            ]
+        if buscar_video(busqueda, clip):
+            entrada = ["-stream_loop", "-1", "-i", clip]
             filtro = (
                 "scale=1080:1920:force_original_aspect_ratio=increase,"
                 "crop=1080:1920,setsar=1,fps=30"
@@ -272,7 +275,7 @@ def crear_video():
     with open("recursos/lista.txt", "w") as archivo:
         for segmento in segmentos:
             archivo.write(
-                "file '" + os.path.basename(segmento) + "'\n"
+                "file '../" + segmento + "'\n"
             )
 
     ejecutar([
@@ -287,7 +290,7 @@ def crear_video():
     crear_subtitulos(duracion)
     crear_musica(duracion)
 
-    filtro_subtitulos = (
+    subtitulos = (
         "subtitles=videos/subtitulos.srt:"
         "force_style='FontName=DejaVu Sans,"
         "FontSize=24,PrimaryColour=&H00FFFFFF,"
@@ -300,23 +303,23 @@ def crear_video():
         "-i", "recursos/video_sin_audio.mp4",
         "-i", "recursos/voz.mp3",
         "-i", "recursos/musica.mp3",
-        "-vf", filtro_subtitulos,
+        "-vf", subtitulos,
         "-filter_complex",
-        "[2:a]volume=0.16[musica];"
-        "[1:a][musica]amix=inputs=2:duration=first[audio]",
+        "[2:a]volume=0.16[m];[1:a][m]amix=inputs=2:duration=first[a]",
         "-map", "0:v",
-        "-map", "[audio]",
+        "-map", "[a]",
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "23",
         "-c:a", "aac",
         "-b:a", "192k",
-        "-shortest",
         "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-shortest",
         "videos/video.mp4"
     ])
 
-    print("VÍDEO TERMINADO: videos/video.mp4")
+    print("VIDEO TERMINADO CORRECTAMENTE")
 
 async def principal():
     await crear_voz()
