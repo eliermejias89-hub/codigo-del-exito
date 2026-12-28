@@ -6,6 +6,7 @@ import subprocess
 from PIL import Image, ImageDraw
 import edge_tts
 
+PIXABAY_API_KEY = "AQUI_TU_CLAVE"
 # =====================================
 # CODIGO DEL EXITO
 # =====================================
