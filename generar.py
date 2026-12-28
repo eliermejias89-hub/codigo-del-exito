@@ -1,5 +1,4 @@
 
-
 import os
 import re
 import json
@@ -7,13 +6,10 @@ import asyncio
 import subprocess
 import urllib.request
 import urllib.parse
+import urllib.error
 import html
-from PIL import Image, ImageDraw, ImageFont
+from urllib.parse import urlparse
 import edge_tts
-
-# =====================================
-# CODIGO DEL EXITO
-# =====================================
 
 os.makedirs("videos", exist_ok=True)
 os.makedirs("recursos", exist_ok=True)
@@ -39,31 +35,33 @@ Sé mejor que ayer. No te rindas.
 El Código del Éxito comienza contigo.
 """
 
-# Escenas que buscará automáticamente
 TEMAS = [
-    "person walking city street",
-    "man working office computer",
+    "people walking street",
+    "man working computer office",
     "woman working laptop",
-    "businessman walking city",
-    "construction worker working",
-    "people working together office",
-    "person walking sunrise road",
-    "athlete running training",
-    "worker building construction",
-    "person climbing stairs fitness",
-    "person working workshop",
-    "business meeting teamwork"
+    "business people walking",
+    "construction workers",
+    "team working together",
+    "person walking nature",
+    "athlete running",
+    "worker building",
+    "person climbing stairs",
+    "workshop workers",
+    "business meeting",
+    "people exercising",
+    "factory workers",
+    "city walking people"
 ]
+
+VIDEOS_USADOS = set()
 
 def ejecutar(comando):
     subprocess.run(comando, check=True)
 
-# =====================================
 # VOZ
-# =====================================
 
 async def crear_voz():
-    print("Creando voz...")
+    print("Creando voz masculina latina...")
 
     tts = edge_tts.Communicate(
         MENSAJE,
@@ -74,11 +72,11 @@ async def crear_voz():
 
     await tts.save("recursos/voz.mp3")
 
-# =====================================
-# BUSCAR VIDEOS REALES
-# =====================================
+# CONSULTAR WIKIMEDIA
 
 def consultar_api(parametros):
+    parametros["format"] = "json"
+
     url = (
         "https://commons.wikimedia.org/w/api.php?"
         + urllib.parse.urlencode(parametros)
@@ -86,136 +84,237 @@ def consultar_api(parametros):
 
     solicitud = urllib.request.Request(
         url,
-        headers={"User-Agent": "CodigoDelExito/2.0"}
+        headers={
+            "User-Agent": "CodigoDelExito/3.0 (video generator)"
+        }
     )
 
     with urllib.request.urlopen(
-        solicitud, timeout=30
+        solicitud, timeout=40
     ) as respuesta:
-        return json.loads(respuesta.read())
+        return json.loads(respuesta.read().decode("utf-8"))
 
-def buscar_video(tema, numero):
+# COMPROBAR LICENCIA
+
+def licencia_permitida(metadata):
+
+    nombre = html.unescape(
+        metadata.get("LicenseShortName", {}).get("value", "")
+    )
+
+    nombre = re.sub("<.*?>", "", nombre).lower()
+    nombre = nombre.replace("-", " ").replace("_", " ")
+
+    permitidas = [
+        "public domain",
+        "cc0",
+        "cc by",
+        "cc by sa"
+    ]
+
+    if not any(x in nombre for x in permitidas):
+        return False, nombre
+
+    prohibidas = [
+        "noncommercial",
+        "no derivatives",
+        "cc by nc",
+        "cc by nd",
+        "cc by sa nc",
+        "cc by sa nd"
+    ]
+
+    if any(x in nombre for x in prohibidas):
+        return False, nombre
+
+    return True, nombre
+
+# DESCARGAR ARCHIVO DE VÍDEO
+
+def descargar_archivo(url_video, destino):
+
+    solicitud = urllib.request.Request(
+        url_video,
+        headers={
+            "User-Agent": "CodigoDelExito/3.0"
+        }
+    )
+
+    temporal = destino + ".tmp"
+    total = 0
+    limite = 100 * 1024 * 1024
+
     try:
-        datos = consultar_api({
-            "action": "query",
-            "list": "search",
-            "srsearch": tema + " filemime:video",
-            "srnamespace": 6,
-            "srlimit": 20,
-            "format": "json"
-        })
+        with urllib.request.urlopen(
+            solicitud, timeout=120
+        ) as entrada:
 
-        resultados = datos.get(
-            "query", {}
-        ).get("search", [])
+            with open(temporal, "wb") as archivo:
 
-        for resultado in resultados:
+                while True:
+                    bloque = entrada.read(1024 * 1024)
 
-            pagina = consultar_api({
-                "action": "query",
-                "pageids": resultado["pageid"],
-                "prop": "imageinfo",
-                "iiprop": "url|mime|extmetadata",
-                "format": "json"
-            })
+                    if not bloque:
+                        break
 
-            paginas = pagina.get(
-                "query", {}
-            ).get("pages", {})
+                    total += len(bloque)
 
-            for p in paginas.values():
+                    if total > limite:
+                        raise RuntimeError("Vídeo demasiado grande")
 
-                info = p.get("imageinfo", [{}])[0]
+                    archivo.write(bloque)
 
-                if not info.get("mime", "").startswith("video/"):
-                    continue
-
-                metadata = info.get("extmetadata", {})
-
-                licencia = html.unescape(
-                    metadata.get(
-                        "LicenseShortName", {}
-                    ).get("value", "")
-                )
-
-                licencia = re.sub(
-                    "<.*?>", "", licencia
-                ).lower()
-
-                permitida = any(
-                    x in licencia
-                    for x in [
-                        "public domain",
-                        "cc0",
-                        "cc by",
-                        "cc-by",
-                        "cc by-sa",
-                        "cc-by-sa"
-                    ]
-                )
-
-                if not permitida:
-                    continue
-
-                if "nc" in licencia or "nd" in licencia:
-                    continue
-
-                url_video = info.get("url")
-
-                if not url_video:
-                    continue
-
-                destino = f"recursos/escena{numero}.video"
-
-                solicitud = urllib.request.Request(
-                    url_video,
-                    headers={
-                        "User-Agent": "CodigoDelExito/2.0"
-                    }
-                )
-
-                with urllib.request.urlopen(
-                    solicitud, timeout=90
-                ) as entrada:
-
-                    contenido = entrada.read(
-                        100 * 1024 * 1024 + 1
-                    )
-
-                if len(contenido) > 100 * 1024 * 1024:
-                    continue
-
-                with open(destino, "wb") as archivo:
-                    archivo.write(contenido)
-
-                with open(
-                    "recursos/creditos.txt",
-                    "a",
-                    encoding="utf-8"
-                ) as creditos:
-
-                    creditos.write(
-                        f"{p.get('title')}\n"
-                        f"Licencia: {licencia}\n"
-                        f"Fuente: {url_video}\n\n"
-                    )
-
-                print("VIDEO ENCONTRADO:", tema)
-
-                return destino
+        os.replace(temporal, destino)
+        return True
 
     except Exception as error:
-        print("Error buscando escena:", error)
+        print("No se pudo descargar:", error)
+
+        if os.path.exists(temporal):
+            os.remove(temporal)
+
+        return False
+
+# BUSCAR VÍDEOS REALES
+
+def buscar_video(tema, numero):
+
+    busquedas = [
+        tema + " filetype:video",
+        tema
+    ]
+
+    for consulta in busquedas:
+
+        try:
+            datos = consultar_api({
+                "action": "query",
+                "list": "search",
+                "srsearch": consulta,
+                "srnamespace": 6,
+                "srlimit": 50
+            })
+
+            resultados = datos.get(
+                "query", {}
+            ).get("search", [])
+
+            print(
+                "Resultados para",
+                tema,
+                ":",
+                len(resultados)
+            )
+
+            for resultado in resultados:
+
+                try:
+                    pagina = consultar_api({
+                        "action": "query",
+                        "pageids": resultado["pageid"],
+                        "prop": "imageinfo",
+                        "iiprop": "url|mime|extmetadata"
+                    })
+
+                    paginas = pagina.get(
+                        "query", {}
+                    ).get("pages", {})
+
+                    for p in paginas.values():
+
+                        imagenes = p.get("imageinfo", [])
+
+                        if not imagenes:
+                            continue
+
+                        info = imagenes[0]
+                        mime = info.get("mime", "").lower()
+
+                        if not mime.startswith("video/"):
+                            continue
+
+                        url_video = info.get("url")
+
+                        if not url_video:
+                            continue
+
+                        if url_video in VIDEOS_USADOS:
+                            continue
+
+                        metadata = info.get(
+                            "extmetadata", {}
+                        )
+
+                        permitida, licencia = licencia_permitida(
+                            metadata
+                        )
+
+                        if not permitida:
+                            continue
+
+                        extensiones = {
+                            "video/webm": ".webm",
+                            "video/ogg": ".ogv",
+                            "video/mp4": ".mp4",
+                            "video/quicktime": ".mov",
+                            "video/x-matroska": ".mkv"
+                        }
+
+                        extension = extensiones.get(mime)
+
+                        if not extension:
+                            extension = os.path.splitext(
+                                urlparse(url_video).path
+                            )[1]
+
+                        if extension.lower() not in [
+                            ".webm", ".ogv", ".mp4", ".mov", ".mkv"
+                        ]:
+                            extension = ".mkv"
+
+                        destino = (
+                            f"recursos/escena{numero}{extension}"
+                        )
+
+                        print("Descargando:", p.get("title"))
+
+                        if not descargar_archivo(
+                            url_video, destino
+                        ):
+                            continue
+
+                        VIDEOS_USADOS.add(url_video)
+
+                        with open(
+                            "recursos/creditos.txt",
+                            "a",
+                            encoding="utf-8"
+                        ) as creditos:
+
+                            creditos.write(
+                                f"Archivo: {p.get('title')}\n"
+                                f"Licencia: {licencia}\n"
+                                f"Fuente: {url_video}\n\n"
+                            )
+
+                        print("VÍDEO REAL ENCONTRADO:", tema)
+
+                        return destino
+
+                except Exception as error:
+                    print("Error con resultado:", error)
+                    continue
+
+        except Exception as error:
+            print("Error consultando Wikimedia:", error)
 
     return None
 
-# =====================================
-# DESCARGAR VARIAS ESCENAS
-# =====================================
+# BUSCAR VARIAS ESCENAS
 
 def descargar_escenas():
 
-    print("Buscando vídeos reales...")
+    print("BUSCANDO VÍDEOS REALES PARA EL CANAL...")
 
     if os.path.exists("recursos/creditos.txt"):
         os.remove("recursos/creditos.txt")
@@ -227,26 +326,22 @@ def descargar_escenas():
         if len(videos) >= 8:
             break
 
-        numero = len(videos)
+        video = buscar_video(tema, len(videos))
 
-        video = buscar_video(tema, numero)
-
-        if video and video not in videos:
+        if video:
             videos.append(video)
 
-    if len(videos) < 4:
-        raise RuntimeError(
-            "No se encontraron suficientes vídeos reales. "
-            "No se crearán fondos vacíos ni fotografías."
-        )
+    print("TOTAL DE VÍDEOS ENCONTRADOS:", len(videos))
 
-    print("Escenas descargadas:", len(videos))
+    if len(videos) < 3:
+        raise RuntimeError(
+            "Wikimedia no proporcionó suficientes vídeos. "
+            "Revisa los mensajes anteriores para ver el motivo."
+        )
 
     return videos
 
-# =====================================
-# DURACION
-# =====================================
+# DURACIÓN DE VOZ
 
 def obtener_duracion(ruta):
 
@@ -260,9 +355,7 @@ def obtener_duracion(ruta):
 
     return float(resultado.decode().strip())
 
-# =====================================
-# SUBTITULOS GRANDES Y LEGIBLES
-# =====================================
+# SUBTÍTULOS
 
 def dividir_frase(texto, limite=29):
 
@@ -292,12 +385,9 @@ def crear_subtitulos(duracion):
         MENSAJE.strip()
     )
 
-    frases = [
-        f.strip() for f in frases if f.strip()
-    ]
+    frases = [f.strip() for f in frases if f.strip()]
 
     pesos = [max(1, len(f)) for f in frases]
-
     total = sum(pesos)
     acumulado = 0
 
@@ -306,9 +396,7 @@ def crear_subtitulos(duracion):
         horas = int(segundos // 3600)
         minutos = int((segundos % 3600) // 60)
         segundos_enteros = int(segundos % 60)
-        milisegundos = int(
-            (segundos % 1) * 1000
-        )
+        milisegundos = int((segundos % 1) * 1000)
 
         return (
             f"{horas:02}:{minutos:02}:"
@@ -324,22 +412,16 @@ def crear_subtitulos(duracion):
         for numero, frase in enumerate(frases, 1):
 
             inicio = duracion * acumulado / total
-
             acumulado += pesos[numero - 1]
-
             final = duracion * acumulado / total
-
-            texto = dividir_frase(frase)
 
             archivo.write(
                 f"{numero}\n"
                 f"{reloj(inicio)} --> {reloj(final)}\n"
-                f"{texto}\n\n"
+                f"{dividir_frase(frase)}\n\n"
             )
 
-# =====================================
-# MUSICA DE FONDO
-# =====================================
+# MÚSICA
 
 def crear_musica(duracion):
 
@@ -361,18 +443,13 @@ def crear_musica(duracion):
         "recursos/musica.mp3"
     ])
 
-# =====================================
-# CREAR VIDEO
-# =====================================
+# CREAR VÍDEO FINAL
 
 def crear_video():
 
     escenas = descargar_escenas()
 
-    duracion = obtener_duracion(
-        "recursos/voz.mp3"
-    )
-
+    duracion = obtener_duracion("recursos/voz.mp3")
     duracion_escena = duracion / len(escenas)
 
     segmentos = []
@@ -407,8 +484,6 @@ def crear_video():
 
         segmentos.append(segmento)
 
-    # Unir todas las escenas
-
     with open(
         "recursos/lista.txt",
         "w",
@@ -416,7 +491,6 @@ def crear_video():
     ) as archivo:
 
         for segmento in segmentos:
-
             archivo.write(
                 "file '../" + segmento + "'\n"
             )
@@ -430,15 +504,8 @@ def crear_video():
         "recursos/video_sin_audio.mp4"
     ])
 
-    # Subtitulos
-
     crear_subtitulos(duracion)
-
-    # Musica
-
     crear_musica(duracion)
-
-    # Letras grandes, blancas y legibles
 
     subtitulos = (
         "subtitles=videos/subtitulos.srt:"
@@ -457,50 +524,36 @@ def crear_video():
         "MarginV=300'"
     )
 
-    # Mezclar voz y musica
-
     ejecutar([
         "ffmpeg", "-y",
         "-i", "recursos/video_sin_audio.mp4",
         "-i", "recursos/voz.mp3",
         "-i", "recursos/musica.mp3",
-
         "-vf", subtitulos,
-
         "-filter_complex",
         "[2:a]volume=0.12[m];"
         "[1:a][m]amix=inputs=2:duration=first:"
         "dropout_transition=2[a]",
-
         "-map", "0:v",
         "-map", "[a]",
-
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "22",
-
         "-c:a", "aac",
         "-b:a", "192k",
-
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         "-shortest",
-
         "videos/video.mp4"
     ])
 
     print("VIDEO TERMINADO CORRECTAMENTE")
-
-# =====================================
-# INICIO
-# =====================================
 
 async def principal():
 
     print("INICIANDO CODIGO DEL EXITO")
 
     await crear_voz()
-
     crear_video()
 
     print("VIDEO LISTO PARA PUBLICAR")
