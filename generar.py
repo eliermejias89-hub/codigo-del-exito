@@ -1,249 +1,248 @@
 
 
-#!/usr/bin/env python3
 import os
-import asyncio
-import random
 import subprocess
 import tempfile
+import asyncio
+import shutil
 from pathlib import Path
 
-import requests
-import edge_tts
-
-ANCHO = 720
-ALTO = 1280
+# CONFIGURACIÓN
+SALIDA = Path("videos/video.mp4")
 FPS = 24
 DURACION = 60
+ANCHO = 720
+ALTO = 1280
 
-SALIDA = Path("videos/video.mp4")
-API_KEY = os.getenv("PIXABAY_API_KEY", "")
-
+# Diálogo entre dos personajes
 DIALOGO = [
-    ("Jorge", "No sé si voy a conseguirlo. Llevo mucho tiempo intentándolo."),
-    ("Dalia", "No te rindas ahora. Todo lo que has superado cuenta."),
-    ("Jorge", "A veces siento que avanzo demasiado despacio."),
-    ("Dalia", "No importa la velocidad. Importa que no te detengas."),
-    ("Jorge", "¿Y si vuelvo a fallar?"),
-    ("Dalia", "Aprende, levántate y vuelve a intentarlo."),
-    ("Jorge", "No puedo seguir esperando resultados sin actuar."),
-    ("Dalia", "Cree en ti y trabaja por tus sueños."),
-    ("Jorge", "Hoy voy a dar un paso más."),
-    ("Dalia", "¡El éxito se construye un día a la vez!")
+    ("es-ES-AlvaroNeural", "A veces sentimos que avanzar es imposible."),
+    ("es-ES-ElviraNeural", "Pero cada pequeño paso nos acerca a lo que queremos."),
+    ("es-ES-AlvaroNeural", "Lo importante es no rendirse cuando las cosas se ponen difíciles."),
+    ("es-ES-ElviraNeural", "Exactamente. Los resultados llegan cuando somos constantes."),
+    ("es-ES-AlvaroNeural", "Entonces, ¿seguimos intentándolo?"),
+    ("es-ES-ElviraNeural", "¡Claro que sí! Nuestro futuro empieza con lo que hacemos hoy.")
 ]
 
-VOCES = {
-    "Jorge": "es-MX-JorgeNeural",
-    "Dalia": "es-MX-DaliaNeural"
-}
-
-def ejecutar(cmd):
-    subprocess.run(cmd, check=True)
-
-def buscar_videos():
-    if not API_KEY:
-        raise RuntimeError("Falta el secreto PIXABAY_API_KEY")
-
-    carpeta = Path("videos/recursos")
-    carpeta.mkdir(parents=True, exist_ok=True)
-    resultados = []
-    vistos = set()
-
-    busquedas = [
-        "3d animated people talking",
-        "3d animation characters",
-        "animated 3d human characters",
-        "3d cartoon animation"
-    ]
-
-    for termino in busquedas:
-        r = requests.get(
-            "https://pixabay.com/api/videos/",
-            params={
-                "key": API_KEY,
-                "q": termino,
-                "safesearch": "true",
-                "per_page": 20
-            },
-            timeout=30
-        )
-        r.raise_for_status()
-
-        for video in r.json().get("hits", []):
-            opciones = video.get("videos", {})
-            url = (opciones.get("large") or opciones.get("medium") or {}).get("url")
-
-            if url and url not in vistos:
-                vistos.add(url)
-                resultados.append(url)
-
-    archivos = []
-
-    for i, url in enumerate(resultados[:12]):
-        destino = carpeta / f"clip_{i}.mp4"
-        try:
-            r = requests.get(url, timeout=90)
-            r.raise_for_status()
-            destino.write_bytes(r.content)
-            if len(r.content) > 100000:
-                archivos.append(destino)
-        except requests.RequestException:
-            pass
-
-    if not archivos:
-        raise RuntimeError("No se encontraron vídeos descargables")
-
-    return archivos
+def ejecutar(comando):
+    subprocess.run(comando, check=True)
 
 async def crear_voces(carpeta):
-    audios = []
-
-    for i, (personaje, frase) in enumerate(DIALOGO):
+    import edge_tts
+    archivos = []
+    for i, (voz, texto) in enumerate(DIALOGO):
         archivo = carpeta / f"voz_{i}.mp3"
-
         comunicacion = edge_tts.Communicate(
-            frase,
-            VOCES[personaje],
-            rate="+0%"
+            text=texto,
+            voice=voz,
+            rate="+0%",
+            volume="+0%"
         )
-
         await comunicacion.save(str(archivo))
-        audios.append(archivo)
+        archivos.append(archivo)
+    return archivos
 
-    return audios
+def crear_escena(blender_script, carpeta):
+    blender_script.write_text(r'''
+import bpy
+import math
+from mathutils import Vector
 
-def duracion_audio(archivo):
-    resultado = subprocess.check_output([
-        "ffprobe", "-v", "error",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
-        str(archivo)
-    ], text=True)
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete(use_global=False)
 
-    return float(resultado.strip())
+# Formato vertical
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_EEVEE_NEXT'
+scene.render.resolution_x = 720
+scene.render.resolution_y = 1280
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_end = 1440
 
-def preparar_clip(origen, destino, segundos):
-    ejecutar([
-        "ffmpeg", "-y",
-        "-i", str(origen),
-        "-t", str(segundos),
-        "-vf",
-        f"scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,"
-        f"crop={ANCHO}:{ALTO},fps={FPS},setsar=1",
-        "-an",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-pix_fmt", "yuv420p",
-        str(destino)
-    ])
+def material(nombre, color, metal=0):
+    m = bpy.data.materials.new(nombre)
+    m.diffuse_color = (*color, 1)
+    m.metallic = metal
+    m.roughness = 0.45
+    return m
 
-def crear_video(clips, audios, carpeta):
-    SALIDA.parent.mkdir(parents=True, exist_ok=True)
+piel = material("Piel natural", (0.65, 0.39, 0.25))
+azul = material("Ropa azul", (0.035, 0.16, 0.35))
+rojo = material("Ropa roja", (0.40, 0.055, 0.07))
+oscuro = material("Cabello", (0.035, 0.025, 0.02))
+blanco = material("Ojos", (0.9, 0.9, 0.85))
+negro = material("Pupilas", (0.01, 0.01, 0.01))
+suelo = material("Suelo", (0.045, 0.065, 0.09))
+fondo = material("Fondo", (0.025, 0.045, 0.075))
 
-    silencio = carpeta / "silencio.mp3"
+def esfera(nombre, loc, escala, mat):
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        segments=24, ring_count=16, location=loc
+    )
+    obj = bpy.context.object
+    obj.name = nombre
+    obj.scale = escala
+    bpy.ops.object.shade_smooth()
+    obj.data.materials.append(mat)
+    return obj
 
-    ejecutar([
-        "ffmpeg", "-y",
-        "-f", "lavfi",
-        "-i", "anullsrc=r=44100:cl=stereo",
-        "-t", "0.35",
-        "-q:a", "9",
-        str(silencio)
-    ])
+def cilindro(nombre, loc, radio, profundidad, mat):
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=32, radius=radio, depth=profundidad, location=loc
+    )
+    obj = bpy.context.object
+    obj.name = nombre
+    obj.data.materials.append(mat)
+    return obj
 
-    duracion_total = sum(duracion_audio(a) + 0.35 for a in audios)
+def personaje(nombre, x, ropa):
+    # Cuerpo y cuello
+    esfera(nombre+"_cuerpo", (x, 0, 1.65), (0.48, 0.30, 0.68), ropa)
+    cilindro(nombre+"_cuello", (x, 0, 2.30), 0.16, 0.25, piel)
 
-    if duracion_total > DURACION:
-        raise RuntimeError("El diálogo es demasiado largo para 60 segundos")
+    # Cabeza
+    esfera(nombre+"_cabeza", (x, 0, 2.72), (0.43, 0.36, 0.49), piel)
+    esfera(nombre+"_pelo", (x, 0.01, 3.02), (0.44, 0.37, 0.22), oscuro)
 
-    lista_audio = carpeta / "audio.txt"
+    # Ojos
+    for lado in [-1, 1]:
+        esfera(nombre+"_ojo", (x+lado*0.15, -0.335, 2.78),
+               (0.075, 0.035, 0.065), blanco)
+        esfera(nombre+"_pupila", (x+lado*0.15, -0.367, 2.78),
+               (0.027, 0.018, 0.035), negro)
 
-    with lista_audio.open("w", encoding="utf-8") as f:
-        for audio in audios:
-            f.write(f"file '{audio.resolve().as_posix()}'\n")
-            f.write(f"file '{silencio.resolve().as_posix()}'\n")
+    # Boca animada
+    boca = esfera(nombre+"_boca", (x, -0.354, 2.57),
+                  (0.11, 0.025, 0.025), negro)
 
-    dialogo = carpeta / "dialogo.mp3"
+    # Brazos
+    for lado in [-1, 1]:
+        brazo = esfera(nombre+"_brazo", (x+lado*0.52, 0, 1.73),
+                       (0.16, 0.18, 0.48), ropa)
+        brazo.rotation_euler[1] = lado * -0.25
 
-    ejecutar([
-        "ffmpeg", "-y",
-        "-f", "concat",
-        "-safe", "0",
-        "-i", str(lista_audio),
-        "-c", "copy",
-        str(dialogo)
-    ])
+    # Piernas
+    for lado in [-1, 1]:
+        esfera(nombre+"_pierna", (x+lado*0.22, 0.02, 0.68),
+               (0.19, 0.21, 0.62), oscuro)
 
-    audio_final = carpeta / "audio_final.mp3"
+    return boca
 
-    ejecutar([
-        "ffmpeg", "-y",
-        "-i", str(dialogo),
-        "-af", f"apad=pad_dur={max(0, DURACION-duracion_total)}",
-        "-t", str(DURACION),
-        "-codec:a", "libmp3lame",
-        "-b:a", "192k",
-        str(audio_final)
-    ])
+boca1 = personaje("Personaje_A", -0.85, azul)
+boca2 = personaje("Personaje_B", 0.85, rojo)
 
-    random.shuffle(clips)
+# Boca abre y cierra durante el diálogo
+def animar_boca(obj, inicio, fin):
+    for frame in range(inicio, fin, 8):
+        obj.scale.z = 0.025
+        obj.keyframe_insert(data_path="scale", frame=frame)
+        obj.scale.z = 0.085
+        obj.keyframe_insert(data_path="scale", frame=frame+4)
 
-    partes = []
-    tiempo = DURACION / len(clips)
+# Alternancia de conversación
+for inicio, fin, boca in [
+    (1, 220, boca1),
+    (221, 440, boca2),
+    (441, 700, boca1),
+    (701, 940, boca2),
+    (941, 1100, boca1),
+    (1101, 1440, boca2)
+]:
+    animar_boca(boca, inicio, fin)
 
-    for i, clip in enumerate(clips):
-        parte = carpeta / f"parte_{i}.mp4"
-        preparar_clip(clip, parte, tiempo)
-        partes.append(parte)
+# Fondo y suelo
+bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
+bpy.context.object.data.materials.append(suelo)
 
-    lista_video = carpeta / "video.txt"
+bpy.ops.mesh.primitive_plane_add(
+    size=200, location=(0, 3, 5)
+)
+bpy.context.object.data.materials.append(fondo)
 
-    with lista_video.open("w", encoding="utf-8") as f:
-        for parte in partes:
-            f.write(f"file '{parte.resolve().as_posix()}'\n")
+# Iluminación
+def luz(nombre, loc, potencia, color, tam):
+    bpy.ops.object.light_add(type='AREA', location=loc)
+    obj = bpy.context.object
+    obj.name = nombre
+    obj.data.energy = potencia
+    obj.data.color = color
+    obj.data.shape = 'DISK'
+    obj.data.size = tam
+    obj.rotation_euler = (Vector((0, 0, 1.5))-obj.location).to_track_quat('-Z', 'Y').to_euler()
 
-    video = carpeta / "video.mp4"
+luz("Luz principal", (0, -5, 7), 1100, (0.75, 0.85, 1), 5)
+luz("Luz cálida", (4, 1, 5), 850, (1, 0.55, 0.3), 4)
 
-    ejecutar([
-        "ffmpeg", "-y",
-        "-f", "concat",
-        "-safe", "0",
-        "-i", str(lista_video),
-        "-c", "copy",
-        str(video)
-    ])
+# Cámara vertical
+bpy.ops.object.camera_add(location=(0, -9, 3.1))
+cam = bpy.context.object
+cam.rotation_euler = (Vector((0, 0, 1.7))-cam.location).to_track_quat('-Z', 'Y').to_euler()
+cam.data.lens = 48
+scene.camera = cam
 
-    ejecutar([
-        "ffmpeg", "-y",
-        "-i", str(video),
-        "-i", str(audio_final),
-        "-map", "0:v:0",
-        "-map", "1:a:0",
-        "-t", str(DURACION),
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-movflags", "+faststart",
-        str(SALIDA)
-    ])
+scene.render.image_settings.file_format = 'FFMPEG'
+scene.render.ffmpeg.format = 'MPEG4'
+scene.render.ffmpeg.codec = 'H264'
+scene.render.filepath = os.environ["VIDEO_SIN_AUDIO"]
+scene.frame_start = 1
+scene.frame_end = 1440
+scene.render.resolution_percentage = 100
+scene.world.color = (0.025, 0.025, 0.025)
+
+bpy.ops.render.render(animation=True)
+''', encoding="utf-8")
 
 def main():
-    for programa in ["ffmpeg", "ffprobe"]:
-        subprocess.run(
-            [programa, "-version"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True
-        )
+    if not shutil.which("blender"):
+        raise RuntimeError("No se encuentra Blender instalado.")
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("No se encuentra FFmpeg instalado.")
 
-    clips = buscar_videos()
+    SALIDA.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory() as temporal:
-        carpeta = Path(temporal)
-        audios = asyncio.run(crear_voces(carpeta))
-        crear_video(clips, audios, carpeta)
+    with tempfile.TemporaryDirectory() as tmp:
+        carpeta = Path(tmp)
+        voces = asyncio.run(crear_voces(carpeta))
 
-    print("Vídeo creado:", SALIDA)
+        # Une las voces con pausas cortas
+        lista = carpeta / "lista.txt"
+        with lista.open("w", encoding="utf-8") as f:
+            for voz in voces:
+                f.write(f"file '{voz.as_posix()}'\n")
+
+        audio = carpeta / "dialogo.mp3"
+        ejecutar([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+            "-i", str(lista), "-c:a", "libmp3lame", str(audio)
+        ])
+
+        # Fondo animado 3D
+        script = carpeta / "escena.py"
+        video = carpeta / "video_sin_audio.mp4"
+        crear_escena(script, carpeta)
+
+        entorno = os.environ.copy()
+        entorno["VIDEO_SIN_AUDIO"] = str(video)
+
+        subprocess.run([
+            "blender", "-b", "--python", str(script)
+        ], check=True, env=entorno)
+
+        # Coloca el diálogo sobre la animación
+        ejecutar([
+            "ffmpeg", "-y",
+            "-i", str(video),
+            "-i", str(audio),
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-shortest",
+            str(SALIDA)
+        ])
+
+    print("VIDEO CREADO:", SALIDA)
 
 if __name__ == "__main__":
     main()
